@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 from typing import List, Sequence, Optional
 
 import cv2
@@ -46,13 +47,21 @@ class Muke:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.detector.release()
 
-    def detect_file(self, mesh_path: str, views: List[DetectionView],
-                    post_processing: bool = True) -> List[KeyPoint3]:
-        model: rendering.TriangleMeshModel = o3d.io.read_triangle_model(mesh_path)
+    def detect_file(self, mesh_path: str, views: List[DetectionView], post_processing: bool = True) -> List[KeyPoint3]:
+        if Path(mesh_path).suffix.lower() == ".ply":
+            # Open3D's model importer does not include a PLY reader on all platforms.
+            mesh = o3d.io.read_triangle_mesh(mesh_path)
+            material = None
+        else:
+            model = o3d.io.read_triangle_model(mesh_path)
+            if not model.meshes:
+                raise ValueError(f"No mesh found in {mesh_path}")
+            mesh_info = model.meshes[0]
+            mesh = mesh_info.mesh
+            material = model.materials[mesh_info.material_idx] if model.materials else None
 
-        mesh_info: rendering.TriangleMeshModel.MeshInfo = model.meshes[0]
-        mesh = mesh_info.mesh
-        material = model.materials[mesh_info.material_idx]
+        if mesh.is_empty() or not mesh.has_triangles():
+            raise ValueError(f"No triangle mesh found in {mesh_path}")
 
         if post_processing:
             # check if mesh has colors or triangle normals -> otherwise calculate them
@@ -61,14 +70,16 @@ class Muke:
 
         return self.detect(mesh, views, material=material)
 
-    def detect(self, mesh: o3d.geometry.TriangleMesh,
-               views: List[DetectionView],
-               material: Optional[rendering.MaterialRecord] = None) -> List[KeyPoint3]:
+    def detect(
+        self,
+        mesh: o3d.geometry.TriangleMesh,
+        views: List[DetectionView],
+        material: Optional[rendering.MaterialRecord] = None,
+    ) -> List[KeyPoint3]:
 
         # setup renderer
         # todo: make this configurable
-        renderer: BaseRenderer = GfxRenderer(self.width, self.height,
-                                             self.light_on, self.background_color)
+        renderer: BaseRenderer = GfxRenderer(self.width, self.height, self.light_on, self.background_color)
         renderer.add_geometry(mesh, material)
 
         # detect keypoints
@@ -106,24 +117,35 @@ class Muke:
             delta = distance.euclidean(mean_position, position)
 
             # todo: find uv coordinate
-            keypoints.append(KeyPoint3(index, float(position[0]), float(position[1]), float(position[2]),
-                                       vertex_index, delta, mean_position))
+            keypoints.append(
+                KeyPoint3(
+                    index,
+                    float(position[0]),
+                    float(position[1]),
+                    float(position[2]),
+                    vertex_index,
+                    delta,
+                    mean_position,
+                )
+            )
             summed_error += delta
 
             if self.debug:
                 logging.info("[%02d]:\t%d\t(error: %.4f)" % (index, vertex_index, delta))
 
-        logging.debug("estimated %d key-points (error total: %.4f avg: %.4f)"
-                      % (len(keypoints), summed_error, summed_error / max(1.0, len(keypoints))))
+        logging.debug(
+            "estimated %d key-points (error total: %.4f avg: %.4f)"
+            % (len(keypoints), summed_error, summed_error / max(1.0, len(keypoints)))
+        )
 
         if self.display:
             self._annotate_keypoints_3d("Result", mesh, keypoints)
 
         return keypoints
 
-    def _detect_view(self, renderer: BaseRenderer,
-                     mesh: o3d.geometry.TriangleMesh,
-                     view: DetectionView) -> List[KeyPoint3]:
+    def _detect_view(
+        self, renderer: BaseRenderer, mesh: o3d.geometry.TriangleMesh, view: DetectionView
+    ) -> List[KeyPoint3]:
         # apply view state
         renderer.rotate_scene(0, view.rotation, 0)
 
@@ -165,8 +187,9 @@ class Muke:
             if picked_vertex is None:
                 continue
 
-            result.append(KeyPoint3(kp.index, picked_vertex.x, picked_vertex.y, picked_vertex.z,
-                                    vertex_index=picked_vertex.index))
+            result.append(
+                KeyPoint3(kp.index, picked_vertex.x, picked_vertex.y, picked_vertex.z, vertex_index=picked_vertex.index)
+            )
 
         # reset view state
         renderer.rotate_scene(0, -view.rotation, 0)
@@ -206,7 +229,6 @@ class Muke:
             ans = scene.cast_rays(o3d.core.Tensor(rays, dtype=o3d.core.Dtype.Float32))
 
             hit_triangles = ans["primitive_ids"].numpy()
-            hit_uvs = ans["primitive_uvs"].numpy()
             triangles = np.asarray(mesh.triangles)
 
             bad_index = pow(2, 32) - 1  # 4294967295
@@ -249,8 +271,9 @@ class Muke:
             for ms in markers:
                 color = (255, 0, 0)
                 for i, m in enumerate(ms):
-                    marker: o3d.geometry.TriangleMesh = o3d.geometry.TriangleMesh.create_sphere(radius=0.01,
-                                                                                                resolution=5)
+                    marker: o3d.geometry.TriangleMesh = o3d.geometry.TriangleMesh.create_sphere(
+                        radius=0.01, resolution=5
+                    )
                     marker.translate(m)
                     marker.paint_uniform_color(np.array(list(color)) / 255.0)
                     meshes.append(marker)
@@ -278,8 +301,7 @@ class Muke:
         return round(self._get_render_height() * x + y)
 
     def _get_transformed_coordinates(self, keypoint: [KeyPoint2]) -> (int, int):
-        return round(keypoint.x * self._get_render_width()), \
-            round(keypoint.y * self._get_render_height())
+        return round(keypoint.x * self._get_render_width()), round(keypoint.y * self._get_render_height())
 
     def _get_render_width(self):
         return self.width * self.pixel_density
@@ -287,8 +309,14 @@ class Muke:
     def _get_render_height(self):
         return self.width * self.pixel_density
 
-    def _annotate_keypoints_3d(self, title: str, mesh: o3d.geometry.TriangleMesh, keypoints: [KeyPoint3],
-                               size: float = 0.005, color=(0, 255, 0)):
+    def _annotate_keypoints_3d(
+        self,
+        title: str,
+        mesh: o3d.geometry.TriangleMesh,
+        keypoints: [KeyPoint3],
+        size: float = 0.005,
+        color=(0, 255, 0),
+    ):
         # calculate size
         bb: o3d.geometry.AxisAlignedBoundingBox = mesh.get_axis_aligned_bounding_box()
         bb_size = bb.get_max_bound() - bb.get_min_bound()
@@ -303,8 +331,9 @@ class Muke:
 
         o3d.visualization.draw_geometries(meshes, title, width=self.width, height=self.height)
 
-    def _annotate_keypoints_2d(self, image: np.ndarray, keypoints: [KeyPoint2],
-                               size: int = 15, color=(20, 255, 255), weight: int = 1):
+    def _annotate_keypoints_2d(
+        self, image: np.ndarray, keypoints: [KeyPoint2], size: int = 15, color=(20, 255, 255), weight: int = 1
+    ):
 
         hs = int(round(size * 0.5))
         for kp in keypoints:

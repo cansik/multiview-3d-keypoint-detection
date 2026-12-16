@@ -40,6 +40,8 @@ Install the package via pip:
 pip install muke
 ```
 
+Each MediaPipe detector downloads its model on first use. Set `MUKE_CACHE_DIR` to override `~/.cache/muke`, or pass `model_path` to the detector for offline use.
+
 ### Usage
 
 Muke can be executed as a command-line tool to generate keypoint data in formats such as [Wrap3](https://www.russian3dscanner.com/).
@@ -106,7 +108,7 @@ usage: muke [-h] [--detector {media-pipe-pose,media-pipe-face}]
 
 ### Development
 
-Muke is designed to be integrated into Python pipelines.
+Run `uv sync --locked` to set up Python 3.13 and `make test` to run the tests.
 
 #### Library Usage
 
@@ -143,6 +145,7 @@ Implement the `BaseDetector` interface to add support for new models.
 import numpy as np
 from muke.detector.BaseDetector import BaseDetector
 from muke.detector.KeyPoint2 import KeyPoint2
+
 
 class CustomDetector(BaseDetector):
     def setup(self):

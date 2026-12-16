@@ -4,16 +4,15 @@ import trimesh
 from open3d import geometry
 from open3d.visualization import rendering
 from trimesh import Trimesh
+from wgpu.gui.auto import WgpuCanvas, run
+
+from muke.rendering.GfxRenderer import GfxRenderer
 
 a: Trimesh = trimesh.load("assets/woman-old2-small/woman-old2.obj")
 # a.show()
 
 geo = gfx.geometry_from_trimesh(a)
 # tex = gfx.material_from_trimesh(a.visual.material)
-
-from wgpu.gui.auto import WgpuCanvas, run
-
-from muke.rendering.GfxRenderer import GfxRenderer
 
 canvas = WgpuCanvas()
 gfx_scene = GfxRenderer(1024, 1024, canvas=canvas)

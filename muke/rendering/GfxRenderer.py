@@ -16,10 +16,14 @@ from muke.rendering.BaseRenderer import BaseRenderer
 
 
 class GfxRenderer(BaseRenderer):
-
-    def __init__(self, width: int, height: int,
-                 lights: bool = True, background_color: Optional[Sequence[float]] = None,
-                 canvas: Optional[WgpuCanvasBase] = None):
+    def __init__(
+        self,
+        width: int,
+        height: int,
+        lights: bool = True,
+        background_color: Optional[Sequence[float]] = None,
+        canvas: Optional[WgpuCanvasBase] = None,
+    ):
         super().__init__(width, height)
 
         # setup canvas and scene

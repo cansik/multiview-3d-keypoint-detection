@@ -1,4 +1,3 @@
-import math
 import random
 
 import gradio as gr
@@ -23,11 +22,6 @@ def generate_image():
     return gfx_scene.render()
 
 
-demo = gr.Interface(
-    fn=generate_image,
-    inputs=[],
-    outputs=["image"],
-    allow_flagging="never"
-)
+demo = gr.Interface(fn=generate_image, inputs=[], outputs=["image"], allow_flagging="never")
 
 demo.launch(server_name="0.0.0.0", server_port=7860)

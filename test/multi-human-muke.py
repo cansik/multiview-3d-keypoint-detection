@@ -13,8 +13,8 @@ def get_files_in_path(path: str, extensions: [str] = ["*.*"]):
     return sorted([f for ext in extensions for f in glob.glob(os.path.join(path, ext))])
 
 
-if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description='Detects keypoint locations in multiple 3d models.')
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Detects keypoint locations in multiple 3d models.")
     parser.add_argument("input", help="Input folder to process.")
     parser.add_argument("--config", help="Path to the configuration JSON file.")
 
@@ -28,11 +28,7 @@ if __name__ == '__main__':
 
     output = config.generator
 
-    with Muke(config.detector,
-              resolution=config.resolution,
-              display=False,
-              debug=False) as muke:
-
+    with Muke(config.detector, resolution=config.resolution, display=False, debug=False) as muke:
         with tqdm(total=len(meshes)) as pbar:
             for mesh_path in meshes:
                 results = muke.detect(mesh_path, views=config.views)

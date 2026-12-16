@@ -25,9 +25,7 @@ class MukeConfiguration(object):
 
         views = []
         for view_data in data["views"]:
-            view = DetectionView(view_data["name"],
-                                 view_data["rotation"],
-                                 keypoints=set())
+            view = DetectionView(view_data["name"], view_data["rotation"], keypoints=set())
 
             for value in view_data["keypoints"]:
                 if isinstance(value, int):

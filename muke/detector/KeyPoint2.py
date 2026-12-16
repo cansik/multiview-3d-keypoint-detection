@@ -6,8 +6,7 @@ class KeyPoint2(object):
         self.confidence = confidence
 
     def __str__(self):
-        return "[%d: %.2f, %.2f (%.2f)]" \
-               % (self.index, self.x, self.y, self.confidence)
+        return "[%d: %.2f, %.2f (%.2f)]" % (self.index, self.x, self.y, self.confidence)
 
     def __repr__(self):
         return "i:%d" % self.index

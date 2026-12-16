@@ -1,18 +1,15 @@
-import mediapipe as mp
-from mediapipe.python.solution_base import SolutionBase
+from mediapipe.tasks.python import vision
 
 from muke.detector.MediaPiperBaseDetector import MediaPipeBaseDetector
 
-mp_drawing = mp.solutions.drawing_utils
-mp_model = mp.solutions.face_mesh
-
 
 class MediaPipeFaceDetector(MediaPipeBaseDetector):
-    def create_model(self) -> SolutionBase:
-        return mp_model.FaceMesh(static_image_mode=True)
+    def create_model(self) -> vision.FaceLandmarker:
+        path = self._get_model_path("face_landmarker", "face_landmarker")
+        return vision.FaceLandmarker.create_from_model_path(path)
 
     def get_landmarks(self, results):
-        if results.multi_face_landmarks is None:
-            raise Exception("No faces detected on rendering. Please check the render options.")
+        if not results.face_landmarks:
+            raise RuntimeError("No faces detected on rendering. Please check the render options.")
 
-        return results.multi_face_landmarks[0]
+        return results.face_landmarks[0][:468]  # Preserve the original Face Mesh indices without iris landmarks.

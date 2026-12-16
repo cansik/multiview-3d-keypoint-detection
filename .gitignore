@@ -8,3 +8,6 @@ assets/person_keypoints.json
 assets/*.txt
 assets/*/**
 .venv
+.ruff_cache/
+build/
+dist/
