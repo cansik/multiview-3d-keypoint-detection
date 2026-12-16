@@ -30,5 +30,10 @@ jobs:
       - name: Ruff lint
         run: make lint
 
+      - name: Install MediaPipe system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgles2
+
       - name: Run tests
         run: make test
