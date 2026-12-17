@@ -76,29 +76,39 @@ class Muke:
         views: List[DetectionView],
         material: Optional[rendering.MaterialRecord] = None,
     ) -> List[KeyPoint3]:
+        points, _ = self.detect_with_scene(mesh, views, material)
+        return points
 
+    def detect_with_scene(
+        self,
+        mesh: o3d.geometry.TriangleMesh,
+        views: List[DetectionView],
+        material: Optional[rendering.MaterialRecord] = None,
+    ) -> tuple[List[KeyPoint3], o3d.t.geometry.RaycastingScene]:
+        """Return the detections and their raycasting scene for further queries on the unchanged mesh."""
         # setup renderer
         # todo: make this configurable
         renderer: BaseRenderer = GfxRenderer(self.width, self.height, self.light_on, self.background_color)
         renderer.add_geometry(mesh, material)
 
-        # detect keypoints
+        # Build one spatial index for all views and the final closest-point queries.
+        scene = o3d.t.geometry.RaycastingScene()
+        scene.add_triangles(
+            o3d.core.Tensor.from_numpy(np.asarray(mesh.vertices, dtype=np.float32)),
+            o3d.core.Tensor.from_numpy(np.asarray(mesh.triangles, dtype=np.uint32)),
+        )
+
         detections = {}
 
         # render
         for view in views:
-            keypoints = self._detect_view(renderer, mesh, view)
+            keypoints = self._detect_view(renderer, mesh, view, scene)
 
             # add keypoints to dictionary
             for kp in keypoints:
                 if kp.index not in detections:
                     detections[kp.index] = []
                 detections[kp.index].append(kp)
-
-        # setup raycasting scene
-        t_mesh = o3d.t.geometry.TriangleMesh.from_legacy(mesh)
-        scene = o3d.t.geometry.RaycastingScene()
-        scene.add_triangles(t_mesh)
 
         # combine detections and select closest vertex
         keypoints = []
@@ -141,10 +151,14 @@ class Muke:
         if self.display:
             self._annotate_keypoints_3d("Result", mesh, keypoints)
 
-        return keypoints
+        return keypoints, scene
 
     def _detect_view(
-        self, renderer: BaseRenderer, mesh: o3d.geometry.TriangleMesh, view: DetectionView
+        self,
+        renderer: BaseRenderer,
+        mesh: o3d.geometry.TriangleMesh,
+        view: DetectionView,
+        scene: o3d.t.geometry.RaycastingScene,
     ) -> List[KeyPoint3]:
         # apply view state
         renderer.rotate_scene(0, view.rotation, 0)
@@ -223,9 +237,6 @@ class Muke:
                 render_rays()
 
             # shoot rays
-            t_mesh = o3d.t.geometry.TriangleMesh.from_legacy(mesh)
-            scene = o3d.t.geometry.RaycastingScene()
-            scene.add_triangles(t_mesh)
             ans = scene.cast_rays(o3d.core.Tensor(rays, dtype=o3d.core.Dtype.Float32))
 
             hit_triangles = ans["primitive_ids"].numpy()

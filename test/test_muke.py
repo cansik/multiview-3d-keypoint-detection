@@ -18,10 +18,32 @@ class MukeTest(TestCase):
         mesh = o3d.geometry.TriangleMesh.create_box()
         view = DetectionView("Front", rotation=0, infinite_ray=True)
 
-        with patch("muke.Muke.Lines") as lines, patch("muke.Muke.o3d.geometry.LineSet") as line_set:
-            points = Muke(detector)._detect_view(renderer, mesh, view)
+        with (
+            patch("muke.Muke.GfxRenderer", return_value=renderer),
+            patch("muke.Muke.Lines") as lines,
+            patch("muke.Muke.o3d.geometry.LineSet") as line_set,
+        ):
+            points = Muke(detector).detect(mesh, [view])
 
         self.assertEqual(len(points), 1)
-        self.assertAlmostEqual(points[0].z, 0.45)
+        self.assertAlmostEqual(points[0].predicted_position[2], 0.45)
         lines.assert_not_called()
         line_set.create_from_triangle_mesh.assert_not_called()
+
+    def test_raycasting_scene_is_shared_across_views(self):
+        detector = Mock()
+        detector.detect.return_value = [KeyPoint2(0, 0.5, 0.5, 1)]
+        mesh = o3d.geometry.TriangleMesh.create_box()
+        views = [DetectionView("Front", 0, infinite_ray=True), DetectionView("Back", 180, infinite_ray=True)]
+        scene = o3d.t.geometry.RaycastingScene()
+        with (
+            patch("muke.Muke.GfxRenderer") as renderer,
+            patch("muke.Muke.o3d.t.geometry.RaycastingScene", return_value=scene) as create,
+        ):
+            renderer.return_value.cast_ray.return_value = KeyPoint3(0, 0.3, 0.4, 0.9)
+            points, result = Muke(detector).detect_with_scene(mesh, views)
+
+        create.assert_called_once()
+        self.assertIs(result, scene)
+        self.assertEqual(len(points), 1)
+        self.assertAlmostEqual(points[0].predicted_position[2], 0.45)
