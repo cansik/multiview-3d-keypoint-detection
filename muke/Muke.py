@@ -252,14 +252,15 @@ class Muke:
                 result.pop(i)
 
             # calculate new mean positions
-            lines = Lines()
-            markers = []
-            for i, kp in enumerate(result):
-                front_position = np.array([kp.x, kp.y, kp.z], dtype=float)
-                back_position = back_positions[i]
+            if self.debug:
+                lines = Lines()
+                markers = []
 
-                markers.append([front_position, back_position])
-                lines.add_line(front_position, back_position)
+            for kp, back_position in zip(result, back_positions):
+                front_position = np.array([kp.x, kp.y, kp.z], dtype=float)
+                if self.debug:
+                    markers.append((front_position, back_position))
+                    lines.add_line(front_position, back_position)
 
                 average_position = np.average(np.stack([front_position, back_position]), axis=0)
 
@@ -267,19 +268,15 @@ class Muke:
                 kp.y = float(average_position[1])
                 kp.z = float(average_position[2])
 
-            meshes = [o3d.geometry.LineSet.create_from_triangle_mesh(mesh), lines.create_line_set()]
-            for ms in markers:
-                color = (255, 0, 0)
-                for i, m in enumerate(ms):
-                    marker: o3d.geometry.TriangleMesh = o3d.geometry.TriangleMesh.create_sphere(
-                        radius=0.01, resolution=5
-                    )
-                    marker.translate(m)
-                    marker.paint_uniform_color(np.array(list(color)) / 255.0)
-                    meshes.append(marker)
-                    color = (0, 0, 255)
-
             if self.debug:
+                meshes = [o3d.geometry.LineSet.create_from_triangle_mesh(mesh), lines.create_line_set()]
+                for pair in markers:
+                    for position, color in zip(pair, ([1, 0, 0], [0, 0, 1])):
+                        marker = o3d.geometry.TriangleMesh.create_sphere(radius=0.01, resolution=5)
+                        marker.translate(position)
+                        marker.paint_uniform_color(color)
+                        meshes.append(marker)
+
                 o3d.visualization.draw_geometries(meshes, window_name="Point Pairs")
 
         # annotate 3d keypoints
