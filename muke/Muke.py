@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import List, Sequence, Optional
+from typing import Iterator, List, Sequence, Optional
 
 import cv2
 import numpy as np
@@ -28,7 +28,7 @@ class Muke:
         self.height: int = resolution
         self.pixel_density: float = 1.0
 
-        self.ray_size: float = 5
+        self.ray_size: float = 5  # Search radius in pixels at 1024 resolution. Zero disables retries.
 
         self.camera_zoom: float = 0.55
         self.camera_fov: float = -90  # by default orthographic
@@ -153,6 +153,30 @@ class Muke:
 
         return keypoints, scene
 
+    def _pick_candidates(self, renderer: BaseRenderer, kp: KeyPoint2) -> Iterator[KeyPoint3]:
+        if not (0 <= kp.x <= 1 and 0 <= kp.y <= 1):
+            return
+
+        hit = renderer.cast_ray(kp.x, kp.y)
+        if hit is not None:
+            yield KeyPoint3(kp.index, hit.x, hit.y, hit.z, vertex_index=hit.index)
+
+        # Only search when the exact pick or its back ray missed the mesh.
+        radius = self.ray_size * min(self.width, self.height) / 1024
+        offsets = range(-int(radius), int(radius) + 1)
+        nearby = sorted(
+            (dx * dx + dy * dy, dy, dx) for dy in offsets for dx in offsets if 0 < dx * dx + dy * dy <= radius * radius
+        )
+        seen = set() if hit is None else {hit.index}
+        for _, dy, dx in nearby:
+            x, y = kp.x + dx / self.width, kp.y + dy / self.height
+            if not (0 <= x < 1 and 0 <= y < 1):
+                continue
+            hit = renderer.cast_ray(x, y)
+            if hit is not None and hit.index not in seen:
+                seen.add(hit.index)
+                yield KeyPoint3(kp.index, hit.x, hit.y, hit.z, vertex_index=hit.index)
+
     def _detect_view(
         self,
         renderer: BaseRenderer,
@@ -194,19 +218,14 @@ class Muke:
         # raycast from camera
         vertices = np.asarray(mesh.vertices)
         result = []
+        retries = []
 
         for kp in keypoints:
-            picked_vertex = renderer.cast_ray(kp.x, kp.y)
-
-            if picked_vertex is None:
-                continue
-
-            result.append(
-                KeyPoint3(kp.index, picked_vertex.x, picked_vertex.y, picked_vertex.z, vertex_index=picked_vertex.index)
-            )
-
-        # reset view state
-        renderer.rotate_scene(0, -view.rotation, 0)
+            candidates = self._pick_candidates(renderer, kp)
+            point = next(candidates, None)
+            if point is not None:
+                result.append(point)
+                retries.append(candidates)
 
         # render picked points
         if self.debug:
@@ -219,12 +238,15 @@ class Muke:
             o3d.visualization.draw_geometries([mesh, *meshes], window_name="Picked Points")
 
         # raycast scene from backside if infinity ray is activated
-        if view.infinite_ray:
+        if view.infinite_ray and result:
             mesh_dimensions = mesh.get_max_bound() - mesh.get_min_bound()
             max_z = mesh_dimensions[2]
 
             # create rays (from back to front)
-            rays = [[kp.x, kp.y, kp.z - max_z, 0.0, 0.0, max_z] for kp in result]
+            def back_ray(kp):
+                return [kp.x, kp.y, kp.z - max_z, 0.0, 0.0, max_z]
+
+            rays = [back_ray(kp) for kp in result]
 
             # render test rays
             def render_rays():
@@ -242,25 +264,26 @@ class Muke:
             hit_triangles = ans["primitive_ids"].numpy()
             triangles = np.asarray(mesh.triangles)
 
-            bad_index = pow(2, 32) - 1  # 4294967295
-            bad_keypoint_ids = []  # keypoints to remove because they do not hit any triangle
-
+            valid = []
             back_positions = []
-            for i in range(len(hit_triangles)):
-                triangle_index = hit_triangles[i]
-
-                if triangle_index == bad_index:
-                    bad_keypoint_ids.append(i)
+            for point, triangle_index, candidates in zip(result, hit_triangles, retries):
+                # Keep the first pass batched. Retry only vertices missed by the reverse ray.
+                while triangle_index == scene.INVALID_ID:
+                    point = next(candidates, None)
+                    if point is None:
+                        break
+                    ray = o3d.core.Tensor([back_ray(point)], dtype=o3d.core.Dtype.Float32)
+                    triangle_index = scene.cast_rays(ray)["primitive_ids"].item()
+                if point is None:
                     continue
 
-                triangle = triangles[hit_triangles[i]]
+                valid.append(point)
+                triangle = triangles[triangle_index]
                 barycenter = np.average(np.take(vertices, triangle, axis=0), axis=0)
                 # todo: add hit uv's (but how is it rotated?)
                 back_positions.append(barycenter)
 
-            # remove bad keypoints
-            for i in bad_keypoint_ids[::-1]:
-                result.pop(i)
+            result = valid
 
             # calculate new mean positions
             if self.debug:
@@ -289,6 +312,9 @@ class Muke:
                         meshes.append(marker)
 
                 o3d.visualization.draw_geometries(meshes, window_name="Point Pairs")
+
+        # All picks, including retries, must use the same view.
+        renderer.rotate_scene(0, -view.rotation, 0)
 
         # annotate 3d keypoints
         if self.debug:
